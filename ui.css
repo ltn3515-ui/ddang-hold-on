@@ -1,0 +1,163 @@
+.pick {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 13px 0 6px;
+}
+select {
+  min-width: 0;
+  padding: 9px 3px;
+  border-radius: 10px;
+  border: 1px solid #c7b28f;
+  font: inherit;
+  font-size: 13px;
+  color: #254b39;
+  background: #fff;
+}
+#mode {
+  flex: 1;
+}
+#basket {
+  flex: 1.5;
+}
+#sample {
+  width: 17%;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+}
+#brief {
+  display: block;
+  font-size: 11px;
+}
+#home section:first-child {
+  padding-top: clamp(70px, 15dvh, 160px);
+}
+#home nav {
+  margin: 0 0 18px;
+}
+#stats {
+  font-size: clamp(11px, 1.6dvh, 14px);
+  padding: 6px;
+}
+#gamepage button {
+  font-size: clamp(11px, 1.7dvh, 15px);
+  white-space: nowrap;
+  min-height: 39px;
+}
+#gamepage #mix {
+  min-height: 30px;
+}
+#gamepage nav {
+  gap: 5px;
+}
+#gamepage nav button {
+  flex: 1;
+  padding: 10px 1px;
+}
+#skill {
+  background: linear-gradient(#ffd372, #d28f2f);
+  color: #482509;
+}
+#third,
+#reserve,
+#power {
+  background: linear-gradient(#a583bf, #704993);
+}
+#gamepage button:disabled {
+  opacity: 0.74;
+}
+dialog {
+  padding: 19px;
+  width: min(94vw, 390px);
+  max-height: 94dvh;
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  background: #122a32ac;
+}
+#choices {
+  display: grid;
+  gap: 10px;
+}
+#choices button {
+  text-align: left;
+  line-height: 1.5;
+  font-size: 13px;
+  background: linear-gradient(115deg, #ffefbc, #fffaf2);
+  color: #72432b;
+  border: 2px solid #e5b966;
+  box-shadow: 0 3px #be833b;
+}
+#choices button:nth-child(2) {
+  background: linear-gradient(115deg, #daf5cb, white);
+  color: #285639;
+  border-color: #90ba7a;
+  box-shadow: 0 3px #64905a;
+}
+#choices button:nth-child(3) {
+  background: linear-gradient(115deg, #e8dbff, white);
+  color: #603c86;
+  border-color: #c3a3df;
+  box-shadow: 0 3px #9873bc;
+}
+#choices b {
+  font-size: 17px;
+}
+#level {
+  background: linear-gradient(100deg, #fff5db 26%, white 47%, #fff5db 58%);
+  background-size: 240%;
+  animation: shine 0.8s both;
+}
+@keyframes shine {
+  from {
+    background-position: 100%;
+  }
+  to {
+    background-position: 0;
+  }
+}
+.picked {
+  animation: pop 0.22s;
+}
+@keyframes pop {
+  50% {
+    transform: scale(1.04);
+    filter: brightness(1.2);
+  }
+}
+body:has(#reduced:checked) * {
+  animation: none !important;
+}
+#summary,
+article {
+  white-space: pre-line;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+#entries {
+  overflow: auto;
+  max-height: 62dvh;
+}
+article {
+  padding: 8px;
+  border-bottom: 1px solid #e2d7bb;
+  font-size: 13px;
+  min-height: 76px;
+}
+article canvas {
+  float: left;
+  width: 56px;
+  border: none;
+  margin: 5px 12px 0 0;
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+}
+#category {
+  flex: 2;
+}
+#home .card small {
+  word-break: keep-all;
+}
