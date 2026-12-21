@@ -6,7 +6,6 @@ let g = c.getContext("2d"),
   maxCombo = 0,
   target = 0,
   recordTime = 0,
-  reserve = null,
   pulse = 0,
   chain = 0;
 const colors = [
@@ -38,7 +37,7 @@ function muteLabel() {
   $("sound").textContent = sound.settings.muted
     ? "음소거 중 · 설정"
     : "사운드 설정";
-  $("mix").textContent = sound.settings.muted ? "×" : "♫";
+  $("mix").textContent = sound.settings.muted ? "Ⅱ ×" : "Ⅱ ♫";
 }
 muteLabel();
 $("mute").onclick = () => {
@@ -61,17 +60,7 @@ document.addEventListener(
   },
   true,
 );
-const heroes = [
-  { name: "땡구", type: "힘 · 넓은 바구니", w: 126, speed: 285, stable: 1 },
-  { name: "미오", type: "민첩 · 빠른 이동", w: 100, speed: 385, stable: 1 },
-  {
-    name: "뭉치",
-    type: "균형 · 안정적 운반",
-    w: 112,
-    speed: 325,
-    stable: 1.65,
-  },
-];
+const heroes = rules.heroes;
 let selected = 0,
   active = false,
   x = 180,
@@ -85,7 +74,6 @@ let selected = 0,
   score = 0,
   hp = 3,
   progress = 0,
-  held = null,
   slow = 0,
   shield = false,
   wait = 0,
@@ -95,15 +83,7 @@ let selected = 0,
   particles = [],
   lean = 0,
   ranking = [];
-try {
-  ranking = JSON.parse(localStorage.getItem("ddang-rank-v1rc") || "[]");
-} catch {}
-if (!Array.isArray(ranking)) ranking = [];
 let personal = {};
-try {
-  personal =
-    JSON.parse(localStorage.getItem("ddang-personal-v11") || "{}") || {};
-} catch {}
 function refreshPersonal() {
   for (const r of ranking)
     personal[r.hero] = Math.max(personal[r.hero] || 0, r.peak);
@@ -111,8 +91,14 @@ function refreshPersonal() {
     el.textContent = "최고 " + (personal[heroes[i].name] || 0) + "개";
   });
 }
-const powers = ["비우기", "축소", "확장", "슬로우", "보호막"];
+const powers = powerIds.map((i) => names[i]);
 function home() {
+  if (active) {
+    end();
+    return;
+  }
+  GameModeManager.select();
+  $("finish").hidden = true;
   sound.change("home");
   refreshPersonal();
   active = false;
@@ -120,58 +106,99 @@ function home() {
   $("home").hidden = false;
   $("gamepage").hidden = true;
   $("rank").replaceChildren();
+  const stats = db.stats[GameModeManager.key()];
+  $("history").textContent = stats
+    ? "최고 " +
+      stats.combo +
+      "콤보 · 최장 " +
+      stats.seconds +
+      "초 · 최고 LV." +
+      stats.level +
+      " · 구조 " +
+      stats.saves +
+      "회"
+    : "";
+  if (mode === 8) {
+    $("rank").textContent = "연습 모드는 기록을 저장하지 않아요.";
+    return;
+  }
   if (!ranking.length) $("rank").textContent = "첫 기록에 도전하세요!";
   ranking.slice(0, 10).forEach((r, i) => {
     const row = document.createElement("div");
     row.textContent =
       i + 1 + "위 · " + r.hero + " · " + r.total + "개 / 최대 " + r.peak + "개";
     const b = document.createElement("b");
-    b.textContent = r.score + "점";
+    b.textContent = r.score + "점" + (r.version !== B.version ? " · 이전" : "");
     row.append(b);
     $("rank").append(row);
   });
 }
 function hud() {
-  $("reserve").hidden = !reserve;
-  $("reserve").disabled = !active;
-  $("reserve").textContent = reserve || "";
-  if (active)
-    $("hint").textContent =
-      chain > 0
-        ? "연계 기회 · 4초 안에 다음 아이템을 사용하면 +10점"
-        : "최고 " +
-          target +
-          "개 · " +
-          (peak > target
-            ? "신기록!"
-            : "신기록까지 " + (target + 1 - peak) + "개") +
-          " · " +
-          combo +
-          "콤보";
-
-  $("score").textContent = "받은 물건 " + total + "개";
-  $("best").textContent = "최대 " + peak + "개";
-  $("hp").textContent = "♥".repeat(hp) + "♡".repeat(3 - hp);
-  $("power").disabled = !active || !held;
-  $("power").textContent = held ? "사용 · " + held : "아이템 없음";
+  const write = (id, val) => {
+    if ($(id).textContent !== val) $(id).textContent = val;
+  };
+  write("score", "적재 " + items.length);
+  write("best", "최대 " + peak + " / 최고 " + Math.max(target, peak));
+  write(
+    "hp",
+    mode === 2
+      ? Math.ceil(B.time - R.time) + "초"
+      : mode === 8
+        ? "∞"
+        : "♥".repeat(hp) + "♡".repeat(3 - hp),
+  );
+  ["power", "reserve", "third"].forEach((id, i) => {
+    write(id, slots[i] || "−");
+    $(id).disabled = !active || !slots[i];
+  });
+  $("skill").hidden = [0, 6].includes(mode);
+  $("skill").disabled = R.charge < B.skill || !!R.skill;
+  write(
+    "skill",
+    R.skill
+      ? Math.ceil(R.skill) + "초"
+      : R.charge >= B.skill
+        ? B.skillNames[selected]
+        : "스킬 " + Math.floor(R.charge * 4) + "%",
+  );
+  const gap = target - peak;
+  write(
+    "hint",
+    chain
+      ? "4초 안에 아이템 연계 +10"
+      : mode === 2
+        ? "획득 " + total + "개 · " + score + "점"
+        : R.synergy.hints.join(" · ") ||
+          (target && gap > 0
+            ? "최고 기록까지 " + gap + "개"
+            : "획득 " + total + "개 · " + score + "점"),
+  );
 }
 function reset() {
+  if (mode === 7) {
+    ranking = db.ranks[GameModeManager.key()] || [];
+    personal = db.personal[GameModeManager.key()] || {};
+  }
   sound.unlock();
   sound.change("play");
   sound.play("start");
   combo = maxCombo = pulse = chain = recordTime = 0;
-  reserve = null;
-  target = ranking[0]?.peak || 0;
+
+  target = Math.max(
+    db.stats[GameModeManager.key()]?.peak || 0,
+    ...ranking.map((r) => r.peak),
+  );
   clearWorld();
   active = true;
   x = 180;
   v = dir = 0;
-  width = heroes[selected].w;
+  GameModeManager.begin();
+  $("finish").hidden = false;
   items = [];
   drop = null;
   total = peak = score = progress = 0;
   hp = 3;
-  held = null;
+
   slow = 0;
   shield = false;
   wait = 0.2;
@@ -184,47 +211,28 @@ function reset() {
   hud();
 }
 function end() {
+  if (!active) return;
   sound.change("end");
   sound.play("end", 0.12);
 
   active = false;
   dir = 0;
-  ranking.push({ hero: heroes[selected].name, total, peak, score });
-  refreshPersonal();
-  try {
-    localStorage.setItem("ddang-personal-v11", JSON.stringify(personal));
-  } catch {}
-  ranking.sort(
-    (a, b) => b.peak - a.peak || b.total - a.total || b.score - a.score,
-  );
-  ranking = ranking.slice(0, 10);
-  try {
-    localStorage.setItem("ddang-rank-v1rc", JSON.stringify(ranking));
-  } catch {}
-  $("retry").hidden = false;
-  $("hint").textContent =
-    (peak > target ? "신기록! " : "게임 종료 · ") +
-    "최고 " +
-    maxCombo +
-    "콤보 · " +
-    total +
-    "개 획득 / 최대 " +
-    peak +
-    "개 / " +
-    score +
-    "점";
-  hud();
+  finishRun();
 }
-function burst(px, py, n) {
-  for (let i = 0; i < n; i++)
-    particles.push({
-      x: px,
-      y: py,
-      vx: (Math.random() - 0.5) * 280,
-      vy: -Math.random() * 220,
-      life: 0.4 + Math.random() * 0.7,
-      color: colors[i % 6],
-    });
+function burst(px, py, n, color) {
+  if (db.reduced) return;
+  for (let i = 0; i < n && particles.length < rules.particles; i++)
+    particles.push(
+      Object.assign(pool.pop() || {}, {
+        x: px,
+        y: py,
+        vx: (Math.random() - 0.5) * 280,
+        vy: -Math.random() * 220,
+        life: 0.4 + Math.random() * 0.7,
+        color: color || colors[i % 6],
+        star: color === "#fff38c",
+      }),
+    );
 }
 const floor = 426,
   M = Matter,
@@ -247,6 +255,7 @@ function sheet(key, xs, ys) {
 }
 sheet("fruit", [8, 260, 503, 750, 989, 1250], [19, 268, 516, 744, 985, 1240]);
 sheet("goods", [15, 287, 562, 825, 1105, 1385], [18, 303, 563, 827, 1110]);
+sheet("extra", [0, 249, 493, 751, 988, 1254], [0, 265, 518, 757, 987, 1254]);
 cells[35][3] = 297;
 cells[36][1] = 313;
 cells[36][3] = 254;
@@ -255,15 +264,25 @@ function heroArt(i, row = 0) {
 }
 async function init() {
   const loaded = Promise.all(
-    ["street", "cast", "rear", "front", "fruit", "goods"].map(async (k) => {
+    [
+      "street",
+      "cast",
+      "rear",
+      "front",
+      "fruit",
+      "goods",
+      "extra",
+      "baskets",
+    ].map(async (k) => {
       const img = (art[k] = new Image());
       img.src = k + ".webp";
       await img.decode();
     }),
   );
-  c.width = 900;
-  c.height = 1350;
-  g.scale(2.5, 2.5);
+  const scale = Math.min(2, Math.max(1.5, devicePixelRatio));
+  c.width = 360 * scale;
+  c.height = 540 * scale;
+  g.scale(scale, scale);
 
   heroes.forEach((a, i) => {
     const b = document.createElement("button");
@@ -276,6 +295,7 @@ async function init() {
       '</small><small class="pb"></small>';
     b.onclick = () => {
       selected = i;
+      BasketManager.configure();
       document
         .querySelectorAll(".card")
         .forEach((e, j) => e.classList.toggle("selected", i === j));
@@ -293,7 +313,8 @@ async function init() {
     heroArt(i);
     g = prev;
   });
-  $("play").disabled = false;
+  BasketManager.configure();
+  $("play").disabled = $("book").disabled = $("badges").disabled = false;
 }
 function clearWorld() {
   M.Composite.clear(engine.world, false);
@@ -308,37 +329,78 @@ function bounds() {
     M.Bodies.rectangle(x, y, w, h, { isStatic: true, friction: 1 });
   walls = [
     wall(0, floor + 6, width, 12),
-    ...[-1, 1].map((d) => wall((d * width) / 2, floor - 15, 7, 36)),
+    ...[-1, 1].map((d) =>
+      wall((d * width) / 2, floor + 3 - depth() / 2, 7, depth()),
+    ),
   ];
   M.Composite.add(engine.world, walls);
   lastWidth = width;
 }
 function spawn() {
-  const power =
-    total >= 3 && Math.random() < 0.2
-      ? powers[Math.floor(Math.random() * 5)]
-      : null;
-  const kind = power
-    ? 40 + powers.indexOf(power)
-    : Math.floor(Math.random() * 40);
-  const w = power ? 39 : 31 + Math.random() * 10,
-    h = (w * cells[kind][4]) / cells[kind][3];
-  const px = 25 + 310 * Math.random() - x;
+  const kind = GameModeManager.roll(),
+    power = powerIds.includes(kind) ? names[kind] : null,
+    random = R.random;
+  const special = kind >= 60;
+  const small =
+    mode === 5 ||
+    eventIs(2) ||
+    random() < (skin === 4 ? rules.chance.cloud : 0) + amount(4) / 100;
+  const w = power
+    ? 39
+    : special
+      ? B.rareSize[kind - 60]
+      : (31 + random() * 10) *
+        (mode === 4 || eventIs(3) ? 1.32 : small ? 0.72 : 1);
+  const h = (w * cells[kind][4]) / cells[kind][3],
+    px = 29 + 302 * random() - x;
   const opt = {
-    friction: 0.77,
     frictionStatic: 2,
-    restitution: 0.045,
     frictionAir: 0.022,
+    density: 0.001 * (B.weights[kind - 60] || 1),
   };
-  const body = [0, 1, 3, 8, 10, 12, 16, 18, 21, 29, 38].includes(kind)
-    ? M.Bodies.circle(px, 89, Math.min(w, h) * 0.412, opt)
-    : M.Bodies.rectangle(px, 89, w * 0.81, h * 0.77, {
-        ...opt,
-        chamfer: { radius: w * 0.17 },
-      });
-  M.Body.setAngularVelocity(body, (Math.random() - 0.5) * 0.032);
-  M.Composite.add(engine.world, body);
-  drop = { power, kind, w, h, body, vx: Math.random() * 56 - 28, s: 1 };
+  const body =
+    kind === 67
+      ? M.Bodies.fromVertices(
+          px,
+          89,
+          [
+            [
+              [0, -0.47],
+              [0.35, -0.41],
+              [0.44, 0.24],
+              [0.26, 0.45],
+              [-0.37, 0.4],
+              [-0.43, -0.16],
+            ].map(([x, y]) => ({ x: x * w, y: y * h })),
+          ],
+          opt,
+        )
+      : [0, 1, 3, 8, 10, 12, 16, 18, 21, 29, 38, 51, 60, 61, 66].includes(kind)
+        ? M.Bodies.circle(px, 89, Math.min(w, h) * 0.412, opt)
+        : M.Bodies.rectangle(px, 89, w * 0.81, h * 0.77, {
+            ...opt,
+            chamfer: { radius: w * 0.17 },
+          });
+  if (body.mass > rules.rareMass) M.Body.setMass(body, rules.rareMass);
+  M.Body.setAngularVelocity(body, (random() - 0.5) * 0.032);
+  drop = {
+    power,
+    kind,
+    w,
+    h,
+    body,
+    vx:
+      (random() - 0.5) *
+      (mode === 7 ? rules.drift : R.time < rules.early ? 32 : rules.drift),
+    s: 1,
+    delay: special ? rules.rareDelay : 0,
+  };
+  tune(drop);
+  if (special) {
+    sound.play("rare");
+    R.toast = "피해도 안전 · " + names[kind];
+    R.timer = 1.5;
+  } else M.Composite.add(engine.world, body);
 }
 function remove(a) {
   M.Composite.remove(engine.world, a.body);
@@ -346,31 +408,32 @@ function remove(a) {
 function receive() {
   if (drop.power) {
     remove(drop);
-    if (!held) {
-      held = drop.power;
-      label = held + " 획득";
-    } else if (!reserve && held !== drop.power) {
-      reserve = drop.power;
-      label = reserve + " 획득 · 연계 가능";
-    } else {
-      score += 3;
-      label = "보너스 +3";
-    }
+    label = give(drop.power);
     flash = 0.85;
     sound.play("pickup");
   } else {
     total++;
-    progress++;
-    const perfect = Math.abs(drop.body.position.x) < 12;
+    if (drop.kind >= 60) special(drop);
+    else {
+      R.normal++;
+      discover(0, normalIds.indexOf(drop.kind));
+      R.charge = Math.min(B.skill, R.charge + 1 + amount(17) / 100);
+      progress += 1 + amount(6) / 100;
+    }
+    const perfect = Math.abs(drop.body.position.x) < rules.perfect;
     combo++;
     maxCombo = Math.max(combo, maxCombo);
-    const milestone = combo % 5 === 0;
-    score += (perfect ? 3 : 1) + (milestone ? 5 : 0);
+    const milestone = combo % rules.combo === 0;
+    const factor = eventIs(7) ? 2 : 1,
+      bonus = Math.round(
+        5 * Math.min(B.maxMultiplier, factor * (1 + amount(12) / 100)),
+      );
+    score += (perfect ? 3 : 1) * factor + (milestone ? bonus : 0);
     pulse = 0.4;
     items.push(drop);
     label =
-      (perfect ? "완벽! +3" : "잘했어요!") +
-      (milestone ? " · " + combo + "콤보 +5" : "");
+      (perfect ? "완벽! +" + 3 * factor : "잘했어요!") +
+      (milestone ? " · " + combo + "콤보 +" + bonus : "");
     flash = 0.42;
     burst(x + drop.body.position.x, drop.body.position.y, 9);
     sound.play(perfect ? "perfect" : "catch");
@@ -379,10 +442,11 @@ function receive() {
       burst(x, 390, 22);
     }
     if (progress === 15) sound.play("charge", 0.44);
-    if (progress === 20) {
+    if (progress >= B.fever) {
       progress = 0;
-      fever = 2;
-      score += 50;
+      R.fevers++;
+      fever = rules.feverTime;
+      score += rules.feverPoints;
       if (hp < 3) sound.play("heal", 0.7);
       hp = Math.min(3, hp + 1);
       burst(x, 370, 100);
@@ -390,50 +454,52 @@ function receive() {
     }
   }
   drop = null;
-  wait = 0.35;
+  wait = rules.spawnWait;
+  if (mode === 1 && R.normal >= R.upgrade.next()) R.upgrade.show();
   hud();
 }
 
 function miss() {
+  if (mode === 3) shield = false;
   sound.play(shield ? "shield" : "miss");
   if (!shield) combo = 0;
   if (shield) {
     shield = false;
     label = "보호막!";
   } else {
-    hp--;
+    if (mode === 3) hp = 0;
+    else if (![2, 8].includes(mode)) hp--;
     label = "놓쳤어요!";
   }
   flash = 0.8;
   if (hp <= 0) end();
 }
-$("power").onclick = () => usePower(false);
-$("reserve").onclick = () => usePower(true);
-function usePower(second) {
-  const p = second ? reserve : held;
-  if (!active || !p) return;
-  if (!second) held = reserve;
-  reserve = null;
+["power", "reserve", "third"].forEach(
+  (id, i) => ($(id).onclick = () => usePower(i)),
+);
+function usePower(index) {
+  if (!active || !slots[index] || paused()) return;
+  const p = slots.splice(index, 1)[0];
+  R.used.push(p);
   const linked = chain > 0;
   if (linked) {
-    score += 10;
+    score += rules.bonusChain;
     sound.play("combo", 0.2);
   }
-  chain = held ? 4 : 0;
+  chain = slots.length ? rules.chainWindow : 0;
   if (p === "비우기") {
+    R.stability.cancel();
     items.forEach(remove);
     items = [];
     lean = 0;
   } else if (p === "축소") {
-    items.forEach((a) => {
-      if (a.s > 0.5) {
-        M.Body.scale(a.body, 0.7, 0.7);
-        a.s *= 0.7;
-      }
-    });
+    shrink(rules.shrink);
   } else if (p === "확장") {
-    width = Math.min(180, width + 26);
-  } else if (p === "슬로우") slow = 6;
+    R.expand += rules.expand;
+    BasketManager.update(0);
+  } else if (p === "슬로우") slow = duration(rules.slow);
+  else if (p === "안전망") R.net = duration(rules.net);
+  else if (p === "자석") R.magnet = duration(rules.magnet);
   else shield = true;
   sound.play("use");
   if (p === "보호막") sound.play("shield", 0.2);
@@ -445,22 +511,47 @@ function usePower(second) {
 
 // Basket coordinates. Free fall stays in screen space until contact.
 function tick(dt) {
+  updateRun(dt);
+  if (!active) return;
   const old = x,
     prev = v;
-  v += (dir * heroes[selected].speed - v) * dt * 10;
+  v +=
+    (dir *
+      heroes[selected].speed *
+      Math.min(B.maxSpeed, (1 + amount(2) / 100) * R.mod[3]) -
+      v) *
+    dt *
+    (skillOn(1) ? 15 : 10);
   x = Math.max(width / 2 + 3, Math.min(357 - width / 2, x + v * dt));
   if (x === old) v = 0;
   bounds();
+  if (drop?.delay > 0) {
+    drop.delay -= dt;
+    if (drop.delay <= 0) M.Composite.add(engine.world, drop.body);
+  }
+  R.stability.tick(dt, (v - prev) / dt);
+
   for (const a of items) {
     const b = a.body;
+    if (
+      R.net &&
+      Math.abs(b.position.x) > width * 0.4 &&
+      b.velocity.x * b.position.x > 0
+    )
+      M.Body.setVelocity(b, { x: -b.velocity.x * 0.45, y: b.velocity.y });
+    if (skillOn(2)) M.Body.setAngularVelocity(b, b.angularVelocity * 0.975);
+
     M.Body.applyForce(b, b.position, {
       x:
-        (-b.mass *
+        ((-b.mass *
           Math.max(
             -0.00048,
             Math.min(0.00048, ((v - prev) / dt) * 0.00000018),
           )) /
-        heroes[selected].stable,
+          heroes[selected].stable) *
+        R.mod[2] *
+        (1 - amount(3) / 100) *
+        (skillOn(2) ? rules.motion[0] : skillOn(0) ? rules.motion[1] : 1),
       y: 0,
     });
   }
@@ -472,13 +563,23 @@ function tick(dt) {
       (x + b.position.x > 338 && drop.vx > 0)
     )
       drop.vx *= -1;
+    const drift =
+      drop.vx +
+      (eventIs(4) ? Math.sin(R.time * 2) * 24 : 0) +
+      (drop.kind === 64 ? Math.sin(R.time * 5) * 45 : 0) +
+      (R.magnet && Math.abs(b.position.x) < 90 ? -b.position.x * 0.65 : 0);
     M.Body.setVelocity(b, {
-      x: drop.vx / 60,
-      y: (Math.min(295, 145 + total * 2) * (slow ? 0.5 : 1)) / 60,
+      x:
+        (x + b.position.x < 18
+          ? Math.abs(drift)
+          : x + b.position.x > 342
+            ? -Math.abs(drift)
+            : drift) / 60,
+      y: fall() / 60,
     });
   }
   M.Engine.update(engine, dt * 1000);
-  if (drop) {
+  if (drop && drop.delay <= 0) {
     const b = drop.body,
       p = b.position;
     if (
@@ -493,15 +594,17 @@ function tick(dt) {
       M.Body.setVelocity(b, { x: b.velocity.x - v / 240, y: b.velocity.y });
     }
     if (
-      (drop.hit && (drop.elapsed += dt) > 3) ||
+      (drop.hit && (drop.elapsed += dt) > rules.expire) ||
       p.y > floor + 25 ||
       x + p.x < -25 ||
       x + p.x > 385
     ) {
+      const free = drop.kind >= 60 || (mode === 3 && drop.power);
       remove(drop);
       drop = null;
       wait = 0.3;
-      miss();
+      if (!free) miss();
+      if (!active) return;
       hud();
     } else if (
       drop.hit &&
@@ -510,10 +613,11 @@ function tick(dt) {
       b.speed < 2.4
     )
       receive();
-  } else if (!fever && (wait -= dt) <= 0) spawn();
+  } else if (!drop && !fever && (wait -= dt) <= 0) spawn();
   items = items.filter((a) => {
     const p = a.body.position;
     if (Math.abs(p.x) < width / 2 + 24 && p.y < floor + 22) return true;
+    R.stability.cancel();
     remove(a);
     label = "쏟아졌어요!";
     combo = 0;
@@ -526,12 +630,24 @@ function tick(dt) {
     (a) => Math.abs(a.body.position.x) < width / 2 && a.body.speed < 1.6,
   ).length;
   if (carried > peak) {
-    if (active && peak <= target && carried > target) {
+    if (target && active && peak <= target && carried > target) {
       recordTime = 1.2;
       sound.play("record", 0.28);
       burst(x, 375, 32);
     }
     peak = carried;
+    const gap = target - peak;
+    if (target && ([10, 5, 1].includes(gap) || gap < 0)) {
+      R.record =
+        gap === 10
+          ? "최고 기록까지 10개"
+          : gap === 5
+            ? "BEST RECORD NEAR"
+            : gap === 1
+              ? "JUST ONE MORE"
+              : "NEW RECORD " + peak;
+      recordTime = 1.4;
+    }
     hud();
   }
   for (const p of particles) {
@@ -540,7 +656,8 @@ function tick(dt) {
     p.vy += 190 * dt;
     p.life -= dt;
   }
-  particles = particles.filter((p) => p.life > 0);
+  for (let i = particles.length - 1; i >= 0; i--)
+    if (particles[i].life <= 0) pool.push(particles.splice(i, 1)[0]);
   pulse = Math.max(0, pulse - dt);
   recordTime = Math.max(0, recordTime - dt);
   if (chain > 0) {
@@ -558,8 +675,8 @@ function renderItem(a) {
   g.translate(b.position.x, b.position.y);
   g.rotate(b.angle);
   g.scale(a.s, a.s);
-  g.shadowColor = a.power ? "#ffce00" : "#472e2377";
-  g.shadowBlur = a.power ? 24 : 6;
+  g.shadowColor = a.power || a.kind >= 60 ? "#ffce00" : "#472e2377";
+  g.shadowBlur = a.power || a.kind >= 60 ? 24 : 6;
   g.shadowOffsetY = 3;
   g.drawImage(art[key], ...clip, -a.w / 2, -a.h / 2, a.w, a.h);
   g.restore();
@@ -569,7 +686,7 @@ function draw(t) {
   g.fillStyle = "#fff8ec30";
   g.fillRect(0, 0, 360, 540);
   if (shield) oval(x, 464, width * 0.53, 65, "#65ddff66");
-  if (pulse > 0) {
+  if (!db.reduced && pulse > 0) {
     g.save();
     g.globalAlpha = pulse * 2;
     g.strokeStyle = "#ffed95";
@@ -578,8 +695,8 @@ function draw(t) {
     g.ellipse(
       x,
       409,
-      width * 0.5 + (0.4 - pulse) * 55,
-      14 + (0.4 - pulse) * 40,
+      width * 0.5 + (0.4 - Math.min(0.4, pulse)) * 55,
+      14 + (0.4 - Math.min(0.4, pulse)) * 40,
       0,
       0,
       Math.PI * 2,
@@ -589,63 +706,45 @@ function draw(t) {
   }
   oval(x, 516, 37, 6, "#67372055");
   g.save();
-  g.translate(x, 469 - Math.abs((Math.sin(t / 61) * v) / 85));
+  g.translate(x, 469 - Math.abs((Math.sin(db.reduced ? 0 : t / 61) * v) / 85));
   g.rotate(v / 4500);
   heroArt(
     selected,
-    fever || pulse || recordTime ? 2 : hp <= 1 || Math.abs(v) > 250 ? 1 : 0,
+    fever || pulse || recordTime
+      ? 2
+      : R.stability.stage || hp <= 1 || Math.abs(v) > 250
+        ? 1
+        : 0,
   );
   g.restore();
   g.save();
   g.translate(x, 0);
-  g.drawImage(art.rear, -width / 2 - 4, floor - 37, width + 8, 41);
+  BasketManager.draw(g, false, skin, width + 8, depth() + 5);
   items.forEach(renderItem);
-  if (drop) renderItem(drop);
-  g.drawImage(art.front, -width / 2 - 4, floor - 18, width + 8, 24);
+  if (drop && drop.delay <= 0) renderItem(drop);
+  BasketManager.draw(g, true, skin, width + 8, depth() * 0.62);
   g.restore();
   box(10, 8, 340, 46, 14, "#fff9eaf2");
 
   box(20, 16, 320, 10, 5, "#d4dfcb");
   if (progress || fever)
-    box(20, 16, 320 * (fever ? 1 : progress / 20), 10, 5, "#e7b64d");
+    box(
+      20,
+      16,
+      320 * (fever ? 1 : Math.min(progress, 20) / 20),
+      10,
+      5,
+      "#e7b64d",
+    );
   g.fillStyle = "#254b39";
   g.textAlign = "center";
   g.font = "bold 13px system-ui";
-  g.fillText(
-    "FEVER " +
-      (fever ? 20 : progress) +
-      "/20 · 바구니 " +
-      items.length +
-      "개 · " +
-      (shield
-        ? "보호막 ON"
-        : slow
-          ? "SLOW"
-          : "LV " + (1 + Math.floor(total / 10))),
-    180,
-    45,
-  );
-  g.font = "bold 20px system-ui";
-  g.strokeStyle = "#fff8e6";
-  g.lineWidth = 5;
-  const msg = !active
-    ? peak > target
-      ? "신기록! " + peak + "개"
-      : "GAME OVER"
-    : fever
-      ? "FEVER +50!"
-      : flash
-        ? label
-        : recordTime
-          ? "신기록! " + peak + "개"
-          : "";
-  if (chain > 0) box(20, 30, (320 * chain) / 4, 3, 1, "#a35bb7");
-  g.strokeText(msg, 180, 74);
-  g.fillText(msg, 180, 74);
+  drawStatus(t);
   for (const p of particles) {
     g.globalAlpha = Math.min(1, p.life);
     g.fillStyle = p.color;
-    g.fillRect(p.x, p.y, 5, 5);
+    if (p.star) g.fillText("★", p.x, p.y);
+    else g.fillRect(p.x, p.y, 5, 5);
   }
   g.globalAlpha = 1;
   if (fever) {
@@ -655,18 +754,25 @@ function draw(t) {
   }
 }
 
+function paused() {
+  return $("mixer").open || $("level").open || document.hidden;
+}
 function frame(t) {
-  if (active && !$("mixer").open && !document.hidden) {
+  if (active && !paused()) {
     clock += Math.min(0.06, (t - last) / 1000);
-    while (active && clock >= 1 / 120) {
+    while (active && !paused() && clock >= 1 / 120) {
       tick(1 / 120);
       clock -= 1 / 120;
     }
   }
   last = t;
-  if (!$("gamepage").hidden) draw(t);
+  if (!$("gamepage").hidden && !document.hidden && (!paused() || R.redraw)) {
+    draw(t);
+    R.redraw = false;
+  }
   requestAnimationFrame(frame);
 }
+setup();
 init().catch(() => {
   $("play").textContent = "이미지 로딩 실패 · 새로고침";
 });
@@ -690,7 +796,7 @@ for (const [id, d] of [
       };
 }
 addEventListener("keydown", (e) => {
-  if ($("mixer").open || e.target.tagName === "INPUT") return;
+  if (paused() || e.target.tagName === "INPUT") return;
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
     e.preventDefault();
     dir = e.key === "ArrowLeft" ? -1 : 1;
