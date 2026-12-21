@@ -1,4 +1,4 @@
-const CACHE = "ddang-product1";
+const CACHE = "ddang-product1-1";
 const ASSETS = [
   "./",
   "./index.html",
@@ -6,6 +6,7 @@ const ASSETS = [
   "icon192.png",
   "icon512.png",
   "matter.js",
+  "audio.js",
   "game.js",
   "cast.webp",
   "rear.webp",

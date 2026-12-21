@@ -1,9 +1,14 @@
 const $ = (id) => document.getElementById(id),
   c = $("game");
 let g = c.getContext("2d"),
-  audio,
   fever = 0,
-  soundEnabled = true;
+  combo = 0,
+  maxCombo = 0,
+  target = 0,
+  recordTime = 0,
+  reserve = null,
+  pulse = 0,
+  chain = 0;
 const colors = [
   "#e8ad55",
   "#83b8a0",
@@ -24,21 +29,38 @@ function oval(x, y, w, h, color) {
   g.ellipse(x, y, w, h, 0, 0, Math.PI * 2);
   g.fill();
 }
-function tone(f, delay = 0) {
-  try {
-    if (!audio || !soundEnabled) return;
-    const o = audio.createOscillator(),
-      v = audio.createGain(),
-      t = audio.currentTime + delay;
-    o.frequency.value = f;
-    v.gain.setValueAtTime(0.04, t);
-    v.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
-    o.connect(v);
-    v.connect(audio.destination);
-    o.start(t);
-    o.stop(t + 0.13);
-  } catch {}
+for (const key of ["music", "effects", "ui"]) {
+  $(key).value = sound.settings[key] * 100;
+  $(key).oninput = () => sound.set(key, +$(key).value / 100);
 }
+function muteLabel() {
+  $("mute").textContent = sound.settings.muted ? "소리 켜기" : "전체 음소거";
+  $("sound").textContent = sound.settings.muted
+    ? "음소거 중 · 설정"
+    : "사운드 설정";
+  $("mix").textContent = sound.settings.muted ? "×" : "♫";
+}
+muteLabel();
+$("mute").onclick = () => {
+  sound.set("muted", !sound.settings.muted);
+  muteLabel();
+};
+$("mix").onclick = $("sound").onclick = () => {
+  dir = 0;
+  $("mixer").showModal();
+};
+$("closeMix").onclick = () => $("mixer").close();
+document.addEventListener("pointerdown", () => sound.unlock(), true);
+document.addEventListener(
+  "click",
+  (e) => {
+    if (e.target.closest("button")) {
+      sound.unlock();
+      sound.play("click");
+    }
+  },
+  true,
+);
 const heroes = [
   { name: "땡구", type: "힘 · 넓은 바구니", w: 126, speed: 285, stable: 1 },
   { name: "미오", type: "민첩 · 빠른 이동", w: 100, speed: 385, stable: 1 },
@@ -50,10 +72,6 @@ const heroes = [
     stable: 1.65,
   },
 ];
-$("sound").onclick = () => {
-  soundEnabled = !soundEnabled;
-  $("sound").textContent = soundEnabled ? "소리 켬" : "소리 끔";
-};
 let selected = 0,
   active = false,
   x = 180,
@@ -81,8 +99,22 @@ try {
   ranking = JSON.parse(localStorage.getItem("ddang-rank-v1rc") || "[]");
 } catch {}
 if (!Array.isArray(ranking)) ranking = [];
+let personal = {};
+try {
+  personal =
+    JSON.parse(localStorage.getItem("ddang-personal-v11") || "{}") || {};
+} catch {}
+function refreshPersonal() {
+  for (const r of ranking)
+    personal[r.hero] = Math.max(personal[r.hero] || 0, r.peak);
+  document.querySelectorAll(".card .pb").forEach((el, i) => {
+    el.textContent = "최고 " + (personal[heroes[i].name] || 0) + "개";
+  });
+}
 const powers = ["비우기", "축소", "확장", "슬로우", "보호막"];
 function home() {
+  sound.change("home");
+  refreshPersonal();
   active = false;
   dir = 0;
   $("home").hidden = false;
@@ -100,6 +132,23 @@ function home() {
   });
 }
 function hud() {
+  $("reserve").hidden = !reserve;
+  $("reserve").disabled = !active;
+  $("reserve").textContent = reserve || "";
+  if (active)
+    $("hint").textContent =
+      chain > 0
+        ? "연계 기회 · 4초 안에 다음 아이템을 사용하면 +10점"
+        : "최고 " +
+          target +
+          "개 · " +
+          (peak > target
+            ? "신기록!"
+            : "신기록까지 " + (target + 1 - peak) + "개") +
+          " · " +
+          combo +
+          "콤보";
+
   $("score").textContent = "받은 물건 " + total + "개";
   $("best").textContent = "최대 " + peak + "개";
   $("hp").textContent = "♥".repeat(hp) + "♡".repeat(3 - hp);
@@ -107,10 +156,12 @@ function hud() {
   $("power").textContent = held ? "사용 · " + held : "아이템 없음";
 }
 function reset() {
-  try {
-    audio ??= new AudioContext();
-    audio.resume();
-  } catch {}
+  sound.unlock();
+  sound.change("play");
+  sound.play("start");
+  combo = maxCombo = pulse = chain = recordTime = 0;
+  reserve = null;
+  target = ranking[0]?.peak || 0;
   clearWorld();
   active = true;
   x = 180;
@@ -133,9 +184,16 @@ function reset() {
   hud();
 }
 function end() {
+  sound.change("end");
+  sound.play("end", 0.12);
+
   active = false;
   dir = 0;
   ranking.push({ hero: heroes[selected].name, total, peak, score });
+  refreshPersonal();
+  try {
+    localStorage.setItem("ddang-personal-v11", JSON.stringify(personal));
+  } catch {}
   ranking.sort(
     (a, b) => b.peak - a.peak || b.total - a.total || b.score - a.score,
   );
@@ -145,7 +203,16 @@ function end() {
   } catch {}
   $("retry").hidden = false;
   $("hint").textContent =
-    "게임 종료 · " + total + "개 획득 / 최대 " + peak + "개 / " + score + "점";
+    (peak > target ? "신기록! " : "게임 종료 · ") +
+    "최고 " +
+    maxCombo +
+    "콤보 · " +
+    total +
+    "개 획득 / 최대 " +
+    peak +
+    "개 / " +
+    score +
+    "점";
   hud();
 }
 function burst(px, py, n) {
@@ -187,7 +254,7 @@ function heroArt(i, row = 0) {
   g.drawImage(art.cast, 62 + i * 396, row * 418, 340, 415, -40, -49, 80, 98);
 }
 async function init() {
-  await Promise.all(
+  const loaded = Promise.all(
     ["street", "cast", "rear", "front", "fruit", "goods"].map(async (k) => {
       const img = (art[k] = new Image());
       img.src = k + ".webp";
@@ -206,13 +273,7 @@ async function init() {
       a.name +
       "<small>" +
       a.type +
-      "</small>";
-    const prev = g;
-    g = b.querySelector("canvas").getContext("2d");
-    g.translate(110, 100);
-    g.scale(1.92, 1.92);
-    heroArt(i);
-    g = prev;
+      '</small><small class="pb"></small>';
     b.onclick = () => {
       selected = i;
       document
@@ -222,6 +283,16 @@ async function init() {
     $("heroes").append(b);
   });
 
+  refreshPersonal();
+  await loaded;
+  document.querySelectorAll(".card canvas").forEach((canvas, i) => {
+    const prev = g;
+    g = canvas.getContext("2d");
+    g.translate(110, 100);
+    g.scale(1.92, 1.92);
+    heroArt(i);
+    g = prev;
+  });
   $("play").disabled = false;
 }
 function clearWorld() {
@@ -278,29 +349,44 @@ function receive() {
     if (!held) {
       held = drop.power;
       label = held + " 획득";
+    } else if (!reserve && held !== drop.power) {
+      reserve = drop.power;
+      label = reserve + " 획득 · 연계 가능";
     } else {
       score += 3;
       label = "보너스 +3";
     }
     flash = 0.85;
-    tone(750);
+    sound.play("pickup");
   } else {
     total++;
     progress++;
-    score += Math.abs(drop.body.position.x) < 12 ? 3 : 1;
+    const perfect = Math.abs(drop.body.position.x) < 12;
+    combo++;
+    maxCombo = Math.max(combo, maxCombo);
+    const milestone = combo % 5 === 0;
+    score += (perfect ? 3 : 1) + (milestone ? 5 : 0);
+    pulse = 0.4;
     items.push(drop);
-    label = "잘했어요!";
+    label =
+      (perfect ? "완벽! +3" : "잘했어요!") +
+      (milestone ? " · " + combo + "콤보 +5" : "");
     flash = 0.42;
     burst(x + drop.body.position.x, drop.body.position.y, 9);
-    tone(520);
+    sound.play(perfect ? "perfect" : "catch");
+    if (milestone) {
+      sound.play("combo", 0.2);
+      burst(x, 390, 22);
+    }
+    if (progress === 15) sound.play("charge", 0.44);
     if (progress === 20) {
       progress = 0;
       fever = 2;
       score += 50;
+      if (hp < 3) sound.play("heal", 0.7);
       hp = Math.min(3, hp + 1);
       burst(x, 370, 100);
-      tone(880);
-      tone(1100, 0.15);
+      sound.play("fever", 0.36);
     }
   }
   drop = null;
@@ -309,7 +395,8 @@ function receive() {
 }
 
 function miss() {
-  tone(180);
+  sound.play(shield ? "shield" : "miss");
+  if (!shield) combo = 0;
   if (shield) {
     shield = false;
     label = "보호막!";
@@ -320,10 +407,19 @@ function miss() {
   flash = 0.8;
   if (hp <= 0) end();
 }
-$("power").onclick = () => {
-  if (!active || !held) return;
-  const p = held;
-  held = null;
+$("power").onclick = () => usePower(false);
+$("reserve").onclick = () => usePower(true);
+function usePower(second) {
+  const p = second ? reserve : held;
+  if (!active || !p) return;
+  if (!second) held = reserve;
+  reserve = null;
+  const linked = chain > 0;
+  if (linked) {
+    score += 10;
+    sound.play("combo", 0.2);
+  }
+  chain = held ? 4 : 0;
   if (p === "비우기") {
     items.forEach(remove);
     items = [];
@@ -339,12 +435,13 @@ $("power").onclick = () => {
     width = Math.min(180, width + 26);
   } else if (p === "슬로우") slow = 6;
   else shield = true;
-  tone(700);
-  label = p + "!";
+  sound.play("use");
+  if (p === "보호막") sound.play("shield", 0.2);
+  label = p + (linked ? " 연계! +10" : "!");
   flash = 1;
   burst(x, 420, 35);
   hud();
-};
+}
 
 // Basket coordinates. Free fall stays in screen space until contact.
 function tick(dt) {
@@ -391,6 +488,7 @@ function tick(dt) {
       )
     ) {
       drop.hit = true;
+      if (!drop.power) sound.impact(drop.kind);
       drop.elapsed = 0;
       M.Body.setVelocity(b, { x: b.velocity.x - v / 240, y: b.velocity.y });
     }
@@ -418,6 +516,9 @@ function tick(dt) {
     if (Math.abs(p.x) < width / 2 + 24 && p.y < floor + 22) return true;
     remove(a);
     label = "쏟아졌어요!";
+    combo = 0;
+    sound.play("spill");
+    hud();
     flash = 0.6;
     return false;
   });
@@ -425,6 +526,11 @@ function tick(dt) {
     (a) => Math.abs(a.body.position.x) < width / 2 && a.body.speed < 1.6,
   ).length;
   if (carried > peak) {
+    if (active && peak <= target && carried > target) {
+      recordTime = 1.2;
+      sound.play("record", 0.28);
+      burst(x, 375, 32);
+    }
     peak = carried;
     hud();
   }
@@ -435,6 +541,12 @@ function tick(dt) {
     p.life -= dt;
   }
   particles = particles.filter((p) => p.life > 0);
+  pulse = Math.max(0, pulse - dt);
+  recordTime = Math.max(0, recordTime - dt);
+  if (chain > 0) {
+    chain = Math.max(0, chain - dt);
+    if (!chain) hud();
+  }
   flash = Math.max(0, flash - dt);
   slow = Math.max(0, slow - dt);
   fever = Math.max(0, fever - dt);
@@ -456,17 +568,32 @@ function draw(t) {
   g.drawImage(art.street, 0, 0, 360, 540);
   g.fillStyle = "#fff8ec30";
   g.fillRect(0, 0, 360, 540);
+  if (shield) oval(x, 464, width * 0.53, 65, "#65ddff66");
+  if (pulse > 0) {
+    g.save();
+    g.globalAlpha = pulse * 2;
+    g.strokeStyle = "#ffed95";
+    g.lineWidth = 3;
+    g.beginPath();
+    g.ellipse(
+      x,
+      409,
+      width * 0.5 + (0.4 - pulse) * 55,
+      14 + (0.4 - pulse) * 40,
+      0,
+      0,
+      Math.PI * 2,
+    );
+    g.stroke();
+    g.restore();
+  }
   oval(x, 516, 37, 6, "#67372055");
   g.save();
   g.translate(x, 469 - Math.abs((Math.sin(t / 61) * v) / 85));
   g.rotate(v / 4500);
   heroArt(
     selected,
-    fever || (flash && label === "잘했어요!")
-      ? 2
-      : hp <= 1 || Math.abs(v) > 250
-        ? 1
-        : 0,
+    fever || pulse || recordTime ? 2 : hp <= 1 || Math.abs(v) > 250 ? 1 : 0,
   );
   g.restore();
   g.save();
@@ -501,7 +628,18 @@ function draw(t) {
   g.font = "bold 20px system-ui";
   g.strokeStyle = "#fff8e6";
   g.lineWidth = 5;
-  const msg = fever ? "FEVER +50!" : flash ? label : active ? "" : "GAME OVER";
+  const msg = !active
+    ? peak > target
+      ? "신기록! " + peak + "개"
+      : "GAME OVER"
+    : fever
+      ? "FEVER +50!"
+      : flash
+        ? label
+        : recordTime
+          ? "신기록! " + peak + "개"
+          : "";
+  if (chain > 0) box(20, 30, (320 * chain) / 4, 3, 1, "#a35bb7");
   g.strokeText(msg, 180, 74);
   g.fillText(msg, 180, 74);
   for (const p of particles) {
@@ -518,7 +656,7 @@ function draw(t) {
 }
 
 function frame(t) {
-  if (active) {
+  if (active && !$("mixer").open && !document.hidden) {
     clock += Math.min(0.06, (t - last) / 1000);
     while (active && clock >= 1 / 120) {
       tick(1 / 120);
@@ -552,6 +690,7 @@ for (const [id, d] of [
       };
 }
 addEventListener("keydown", (e) => {
+  if ($("mixer").open || e.target.tagName === "INPUT") return;
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
     e.preventDefault();
     dir = e.key === "ArrowLeft" ? -1 : 1;

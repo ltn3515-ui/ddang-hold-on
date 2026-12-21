@@ -228,7 +228,7 @@
       margin: 16px 0 5px;
     }
     #gamepage {
-      width: min(100%, calc((100dvh - 165px) * 0.6667));
+      width: min(100%, calc((100dvh - 199px) * 0.6667));
       margin: auto;
     }
     #game {
@@ -281,6 +281,51 @@
         grid-column: 2;
       }
     }
+    dialog {
+      border: none;
+      border-radius: 20px;
+      background: #fff8e8;
+      color: #254b39;
+      padding: 24px;
+    }
+    dialog::backdrop {
+      background: #1238;
+    }
+    dialog label {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      margin: 18px 0;
+    }
+    input {
+      accent-color: #447245;
+    }
+    #mix {
+      padding: 0 8px;
+      box-shadow: none;
+    }
+    #reserve {
+      background: #755098;
+      flex: 2;
+    }
+    #stats {
+      align-items: center;
+    }
+    button:active {
+      filter: brightness(1.15);
+    }
+    @media (max-height: 670px) and (orientation: portrait) {
+      #hint {
+        font-size: 11px;
+        margin: 5px 0;
+      }
+      #stats {
+        font-size: 11px;
+      }
+      nav button {
+        font-size: 13px;
+      }
+    }
   </style>
   <main>
     <header>
@@ -301,7 +346,8 @@
     </div>
     <div id="gamepage" hidden>
       <div id="stats">
-        <span id="score"></span><span id="best"></span><span id="hp"></span>
+        <span id="score"></span><span id="best"></span><span id="hp"></span
+        ><button id="mix" aria-label="사운드 설정">♫</button>
       </div>
       <canvas id="game" width="360" height="540"></canvas>
       <nav>
@@ -309,13 +355,23 @@
       </nav>
       <nav>
         <button id="power" disabled>아이템 없음</button
-        ><button id="homebtn">홈</button>
+        ><button id="reserve" hidden></button><button id="homebtn">홈</button>
       </nav>
       <button class="wide" id="retry" hidden>다시 도전</button>
       <p id="hint">바구니를 움직여 물건을 받으세요.</p>
     </div>
-    <footer><button id="sound">소리 켬</button> M10 LAB · v1.0 PRODUCT</footer>
+    <dialog id="mixer">
+      <h3>사운드 설정</h3>
+      <label>배경 음악<input type="range" id="music" /></label
+      ><label>효과음<input type="range" id="effects" /></label
+      ><label>버튼 소리<input type="range" id="ui" /></label
+      ><button id="mute">음소거</button> <button id="closeMix">닫기</button>
+    </dialog>
+    <footer>
+      <button id="sound">사운드 설정</button> M10 LAB · v1.1 PRODUCT
+    </footer>
   </main>
   <script src="matter.js"></script>
+  <script src="audio.js"></script>
   <script src="game.js"></script>
 </html>
